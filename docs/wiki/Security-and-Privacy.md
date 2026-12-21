@@ -8,13 +8,13 @@ JAT Calendar Sync keeps visitor data on your own site, asks calendar services fo
 
 | Item | Detail |
 | --- | --- |
-| Key | `sha256("jat-calendar-sync|" . JATCS_ENCRYPTION_KEY)`, or the WordPress `auth` salt when that constant isn't defined |
+| Key | `sha256("jat-calendar-sync|" . JATCS_ENCRYPTION_KEY)` when that constant is defined; otherwise the plugin's own key in the `jatcs_secret_key` option. Since 2.2.0 that key is created once (from the `auth` salt, so older values still decrypt) and then kept, so it no longer changes with the salts |
 | Format | `jcs1:` + base64 of a 12-byte random IV, the 16-byte tag and the ciphertext |
 | Older values | `aab1:` values written by Anderson Appointment Booking are read with the old key (`AAB_ENCRYPTION_KEY` or the `auth` salt) and re-encrypted as `jcs1:` |
 | Without OpenSSL | Values are stored as `plain:` + base64 so the plugin keeps working; the settings screen warns about it |
 | Encrypted | Google, Outlook and Stripe secrets in `jatcs_settings`; Google and Outlook refresh tokens; cached access tokens; the CalDAV password; iCal feed links; each booking's manage token |
 
-Define `JATCS_ENCRYPTION_KEY` in `wp-config.php` to keep secrets readable after salts are rotated. Changing the key or the salts makes stored secrets unreadable: reconnect the calendars and re-enter the keys.
+Rotating the WordPress salts (for example after a hack cleanup) no longer disconnects anything. Define `JATCS_ENCRYPTION_KEY` in `wp-config.php` if you want the key kept out of the database, so a database dump alone can't decrypt the secrets. Adding or changing that constant makes values stored under the old key unreadable; the settings screen lists them, so you can reconnect the calendars and re-enter the keys.
 
 Secrets can also live only in `wp-config.php`; see [Settings-Reference](Settings-Reference).
 

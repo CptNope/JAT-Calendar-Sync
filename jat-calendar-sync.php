@@ -3,7 +3,7 @@
  * Plugin Name:       JAT Calendar Sync
  * Plugin URI:        https://github.com/CptNope/JAT-Calendar-Sync
  * Description:       Free appointment booking that syncs with Google Calendar, Outlook / Microsoft 365, iCloud and any CalDAV or iCal calendar, matches your theme and never double-books.
- * Version:           2.1.0
+ * Version:           2.2.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Jeremy Anderson
@@ -40,10 +40,12 @@ if ( defined( 'JATCS_VERSION' ) ) {
 	return;
 }
 
-define( 'JATCS_VERSION', '2.1.0' );
+define( 'JATCS_VERSION', '2.2.0' );
 define( 'JATCS_FILE', __FILE__ );
 define( 'JATCS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'JATCS_URL', plugin_dir_url( __FILE__ ) );
+define( 'JATCS_BASENAME', plugin_basename( __FILE__ ) );
+define( 'JATCS_REPO', 'CptNope/JAT-Calendar-Sync' );
 
 // wp-config.php settings written for the plugin's earlier name (AAB_*) keep working.
 foreach ( array( 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET' ) as $jatcs_constant ) {
@@ -77,6 +79,13 @@ require_once JATCS_DIR . 'includes/class-jatcs-admin-types.php';
 require_once JATCS_DIR . 'includes/class-jatcs-admin-hosts.php';
 require_once JATCS_DIR . 'includes/class-jatcs-legacy.php';
 require_once JATCS_DIR . 'includes/class-jatcs-plugin.php';
+
+// GitHub edition only: updates from GitHub releases through the normal Plugins screen.
+// The WordPress.org edition leaves this file out (.distignore) and is updated by WordPress.org.
+if ( file_exists( JATCS_DIR . 'includes/class-jatcs-updater.php' ) ) {
+	require_once JATCS_DIR . 'includes/class-jatcs-updater.php';
+	JATCS_Updater::init();
+}
 
 add_action( 'plugins_loaded', array( 'JATCS_Plugin', 'init' ) );
 register_activation_hook( __FILE__, array( 'JATCS_Plugin', 'activate' ) );

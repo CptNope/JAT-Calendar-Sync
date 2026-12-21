@@ -4,7 +4,7 @@ Tags: appointment booking, booking calendar, google calendar, outlook calendar, 
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -146,6 +146,9 @@ Yes. Times are loaded when the page opens, so cached pages still show current av
 
 == Upgrade Notice ==
 
+= 2.2.0 =
+Security hardening from a code review: booking rate limits can't be dodged with a made-up forwarding header, and changing your WordPress salts no longer disconnects your calendars or Stripe.
+
 = 2.1.0 =
 Book people separately: add people under Appointments → People, each with their own Google Calendar. Sites without people work exactly as before.
 
@@ -153,6 +156,13 @@ Book people separately: add people under Appointments → People, each with thei
 Anderson Appointment Booking is now JAT Calendar Sync, with Outlook, iCloud, CalDAV and iCal feed support. Settings, bookings and connections move over automatically. The move is one-way: take a backup first if you might go back.
 
 == Changelog ==
+
+= 2.2.0 =
+* Security: the visitor IP used for booking rate limits now only believes forwarding headers that a trusted proxy added. X-Forwarded-For is read from the right, past proxies on the same server or private network; Cloudflare's CF-Connecting-IP is used only for connections from Cloudflare's edge network; X-Real-IP is no longer read. Before, on a host whose proxy appends to the visitor's own X-Forwarded-For, a script could rotate fake addresses to get past the limits. When JAT Site Shield is active, its IP detection is used. Add other proxies with JATCS_TRUSTED_PROXIES in wp-config.php or the jatcs_trusted_proxies filter.
+* Changed: stored Google, Outlook, CalDAV and Stripe credentials no longer depend on the WordPress salts. The plugin keeps its own encryption key (created from the current salt the first time, so nothing needs reconnecting), so changing the salts after a hack cleanup no longer disconnects anything. JATCS_ENCRYPTION_KEY in wp-config.php still takes priority and keeps the key out of the database.
+* New: the settings screen lists any saved credential that can no longer be decrypted, so a silent disconnection shows up right away.
+* New (GitHub edition): updates from GitHub releases appear on the Plugins screen. Set JATCS_DISABLE_UPDATER to turn this off. The WordPress.org edition doesn't include it.
+* Thanks to Jean Berrios for the security review behind these changes.
 
 = 2.1.0 =
 * New: People. Add the people visitors can book separately (Appointments → People). Each connects their own Google account and chooses where their bookings go and which of their calendars block times; booking notices go to their own address.

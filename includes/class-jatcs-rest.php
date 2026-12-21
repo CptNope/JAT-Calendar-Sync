@@ -443,39 +443,77 @@ final class JATCS_Rest {
 	}
 
 	/**
+	 * Cloudflare's published edge ranges (https://www.cloudflare.com/ips/).
+	 *
+	 * @var string[]
+	 */
+	const CLOUDFLARE = array(
+		'173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18',
+		'108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17',
+		'162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+		'2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
+		'2a06:98c0::/29', '2c0f:f248::/32',
+	);
+
+	/**
 	 * The visitor's IP address.
 	 *
 	 * Many hosts put a cache or proxy in front of PHP (Cloudways' Varnish, nginx, Cloudflare),
-	 * so REMOTE_ADDR is the proxy's own private address and every visitor would share one
-	 * rate-limit bucket. Forwarding headers are only trusted when the connection itself
-	 * comes from a private or loopback address, i.e. from such a proxy, never from the internet.
+	 * so REMOTE_ADDR can be the proxy's own address and every visitor would share one
+	 * rate-limit bucket. A forwarding header is only believed when the connection that
+	 * delivered it comes from a proxy we trust, and only the part that proxy added:
+	 *
+	 * - X-Forwarded-For is read from the right. Each proxy appends the address it saw, so
+	 *   hops added by our own private-network proxies are skipped and the first public
+	 *   address from the right is the visitor (or the edge in front of them). Entries to
+	 *   its left were sent by the visitor and can be anything.
+	 * - CF-Connecting-IP is used only when that address is one of Cloudflare's edges, so
+	 *   a visitor who reaches the server directly cannot name their own address.
+	 * - X-Real-IP is not used: some proxies pass a visitor's copy through untouched.
+	 *
+	 * When JAT Site Shield is active, its IP detection (and its Trusted proxies setting)
+	 * is used instead, so both plugins agree on who the visitor is.
 	 *
 	 * @return string
 	 */
 	public static function client_ip() {
-		$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		static $cached = null;
+		if ( null !== $cached ) {
+			return $cached;
+		}
+		$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? self::clean_ip( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) ) : '';
 		$ip     = $remote;
-		$public = static function ( $candidate ) {
-			return (bool) filter_var( $candidate, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE );
-		};
 
-		if ( '' !== $remote && filter_var( $remote, FILTER_VALIDATE_IP ) && ! $public( $remote ) ) {
-			foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' ) as $header ) {
-				if ( empty( $_SERVER[ $header ] ) ) {
-					continue;
-				}
-				$found = '';
-				// X-Forwarded-For is "client, proxy1, proxy2": take the first public address.
-				foreach ( explode( ',', sanitize_text_field( wp_unslash( $_SERVER[ $header ] ) ) ) as $candidate ) {
-					$candidate = trim( $candidate );
-					if ( $public( $candidate ) ) {
-						$found = $candidate;
+		// Site Shield's answer is used when it names a public address. If it still sees a
+		// local proxy (its IP source left at the default behind nginx or Varnish), fall
+		// through so visitors don't all share the proxy's rate-limit bucket.
+		$shield = '';
+		if ( class_exists( '\JATSiteShield\Request' ) && is_callable( array( '\JATSiteShield\Request', 'ip' ) ) ) {
+			$shield = self::clean_ip( (string) \JATSiteShield\Request::ip() );
+			$shield = ( '' !== $shield && ! self::is_trusted_proxy( $shield ) ) ? $shield : '';
+		}
+		if ( '' !== $shield ) {
+			$ip = $shield;
+		} elseif ( '' !== $remote ) {
+			$edge = $remote;
+			if ( self::is_trusted_proxy( $remote ) && ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
+				$hops = array_reverse( array_map( 'trim', explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) ) ) );
+				foreach ( $hops as $hop ) {
+					$hop = self::clean_ip( $hop );
+					if ( '' === $hop ) {
+						break; // Garbage in the chain: stop rather than skip past it.
+					}
+					$edge = $hop;
+					if ( ! self::is_trusted_proxy( $hop ) ) {
 						break;
 					}
 				}
-				if ( '' !== $found ) {
-					$ip = $found;
-					break;
+			}
+			$ip = $edge;
+			if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) && self::is_cloudflare( $edge ) ) {
+				$cf = self::clean_ip( sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) );
+				if ( '' !== $cf ) {
+					$ip = $cf;
 				}
 			}
 		}
@@ -486,7 +524,100 @@ final class JATCS_Rest {
 		 * @param string $ip     Detected client IP.
 		 * @param string $remote The raw REMOTE_ADDR.
 		 */
-		return (string) apply_filters( 'jatcs_client_ip', $ip, $remote );
+		$cached = (string) apply_filters( 'jatcs_client_ip', $ip, $remote );
+		return $cached;
+	}
+
+	/**
+	 * A valid IP address, or ''.
+	 *
+	 * @param string $raw Candidate.
+	 * @return string
+	 */
+	private static function clean_ip( $raw ) {
+		$raw = trim( (string) $raw );
+		return filter_var( $raw, FILTER_VALIDATE_IP ) ? $raw : '';
+	}
+
+	/**
+	 * Whether an address is a proxy whose forwarding header we believe: loopback or
+	 * private network (nginx or Varnish on the same server), or a listed range.
+	 *
+	 * @param string $ip Address.
+	 * @return bool
+	 */
+	private static function is_trusted_proxy( $ip ) {
+		if ( ! filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
+			return true;
+		}
+		/**
+		 * Extra proxy addresses or CIDR ranges to trust, such as a load balancer
+		 * with a public address. JATCS_TRUSTED_PROXIES in wp-config.php (comma- or
+		 * space-separated) is added to this list.
+		 *
+		 * @param string[] $ranges IPs or CIDR ranges.
+		 */
+		$ranges = defined( 'JATCS_TRUSTED_PROXIES' ) ? preg_split( '/[\s,]+/', (string) JATCS_TRUSTED_PROXIES ) : array();
+		foreach ( (array) apply_filters( 'jatcs_trusted_proxies', array_filter( $ranges ) ) as $range ) {
+			if ( self::ip_in_range( $ip, (string) $range ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether an address belongs to Cloudflare's edge network.
+	 *
+	 * @param string $ip Address.
+	 * @return bool
+	 */
+	private static function is_cloudflare( $ip ) {
+		/**
+		 * Filters Cloudflare's IP ranges, in case they change before the plugin is updated.
+		 *
+		 * @param string[] $ranges CIDR ranges.
+		 */
+		foreach ( (array) apply_filters( 'jatcs_cloudflare_ranges', self::CLOUDFLARE ) as $range ) {
+			if ( self::ip_in_range( $ip, (string) $range ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether an IP falls inside an IP or CIDR range.
+	 *
+	 * @param string $ip    IP to test.
+	 * @param string $range IP or CIDR.
+	 * @return bool
+	 */
+	private static function ip_in_range( $ip, $range ) {
+		$range = trim( $range );
+		if ( '' === $range ) {
+			return false;
+		}
+		if ( false === strpos( $range, '/' ) ) {
+			return @inet_pton( $ip ) === @inet_pton( $range ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		}
+		list( $net, $bits ) = explode( '/', $range, 2 );
+		$ip_bin  = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		$net_bin = @inet_pton( $net ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		if ( false === $ip_bin || false === $net_bin || strlen( $ip_bin ) !== strlen( $net_bin ) || ! ctype_digit( $bits ) ) {
+			return false;
+		}
+		$bits  = min( (int) $bits, 8 * strlen( $ip_bin ) );
+		$bytes = intdiv( $bits, 8 );
+		if ( substr( $ip_bin, 0, $bytes ) !== substr( $net_bin, 0, $bytes ) ) {
+			return false;
+		}
+		$rem = $bits % 8;
+		if ( 0 === $rem ) {
+			return true;
+		}
+		$mask = chr( ( 0xff << ( 8 - $rem ) ) & 0xff );
+		return ( $ip_bin[ $bytes ] & $mask ) === ( $net_bin[ $bytes ] & $mask );
 	}
 
 	/**

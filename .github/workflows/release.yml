@@ -1,0 +1,89 @@
+name: Release
+
+# Releases happen automatically: when CI passes on main and the plugin's
+# version has no release yet, this tags vX.Y.Z and publishes
+# jat-calendar-sync.zip (and its SHA-256), which the GitHub edition's
+# updater (includes/class-jatcs-updater.php) offers on the Plugins screen.
+#
+# To release: bump the version (plugin header, JATCS_VERSION, readme.txt
+# Stable tag), add a readme.txt changelog entry, and push to main.
+#
+# Same design as JAT Shell Scanner's release workflow. Only CI runs for
+# pushes to main in this repository can release; never a pull request's code.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Read and check version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HEADER=$(grep -m1 -E '^\s*\*\s*Version:' jat-calendar-sync.php | awk '{print $NF}')
+          CONST=$(grep -m1 "define( 'JATCS_VERSION'" jat-calendar-sync.php | grep -oE "[0-9]+\.[0-9]+\.[0-9]+[^']*")
+          STABLE=$(grep -m1 -i '^Stable tag:' readme.txt | awk '{print $NF}')
+          echo "header=$HEADER const=$CONST readme=$STABLE"
+          if [ "$HEADER" != "$CONST" ] || [ "$HEADER" != "$STABLE" ]; then
+            echo "::error::Versions disagree: plugin header $HEADER, JATCS_VERSION $CONST, readme.txt $STABLE"; exit 1
+          fi
+          echo "version=$HEADER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$HEADER" >/dev/null 2>&1; then
+            echo "Release v$HEADER already exists; nothing to do."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build zip
+        if: steps.v.outputs.skip != '1'
+        run: |
+          git archive --format=tar --prefix=jat-calendar-sync/ HEAD | tar -x -C "$RUNNER_TEMP"
+          test -f "$RUNNER_TEMP/jat-calendar-sync/includes/class-jatcs-updater.php"
+          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/jat-calendar-sync.zip" jat-calendar-sync)
+          unzip -l jat-calendar-sync.zip
+          sha256sum jat-calendar-sync.zip > jat-calendar-sync.zip.sha256
+
+      - name: Release notes from readme.txt
+        if: steps.v.outputs.skip != '1'
+        run: |
+          # Exact match on "= X.Y.Z =" inside the Changelog section.
+          awk -v h="= ${{ steps.v.outputs.version }} =" '
+            /^== Changelog ==/ {inlog=1; next}
+            inlog && $0 == h {on=1; next}
+            on && (/^= / || /^== /) {exit}
+            on {print}
+          ' readme.txt > notes.md
+          [ -s notes.md ] || echo "See readme.txt" > notes.md
+          cat notes.md
+
+      - name: Publish release
+        if: steps.v.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.v.outputs.version }}" \
+            jat-calendar-sync.zip jat-calendar-sync.zip.sha256 \
+            --target "${{ github.event.workflow_run.head_sha }}" \
+            --title "JAT Calendar Sync v${{ steps.v.outputs.version }}" \
+            --notes-file notes.md
