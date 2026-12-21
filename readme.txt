@@ -2,7 +2,7 @@
 Contributors: cptnope
 Tags: appointment booking, booking calendar, google calendar, outlook calendar, scheduling
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 2.2.0
 License: GPLv2 or later
@@ -162,6 +162,7 @@ Anderson Appointment Booking is now JAT Calendar Sync, with Outlook, iCloud, Cal
 * Changed: stored Google, Outlook, CalDAV and Stripe credentials no longer depend on the WordPress salts. The plugin keeps its own encryption key (created from the current salt the first time, so nothing needs reconnecting), so changing the salts after a hack cleanup no longer disconnects anything. JATCS_ENCRYPTION_KEY in wp-config.php still takes priority and keeps the key out of the database.
 * New: the settings screen lists any saved credential that can no longer be decrypted, so a silent disconnection shows up right away.
 * New (GitHub edition): updates from GitHub releases appear on the Plugins screen. Set JATCS_DISABLE_UPDATER to turn this off. The WordPress.org edition doesn't include it.
+* Tested up to WordPress 7.2.
 * Thanks to Jean Berrios for the security review behind these changes.
 
 = 2.1.0 =
