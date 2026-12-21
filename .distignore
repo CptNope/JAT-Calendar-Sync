@@ -3,6 +3,7 @@
 /.wordpress-org
 /docs
 /tests
+/includes/class-jatcs-updater.php
 /node_modules
 /vendor
 .distignore

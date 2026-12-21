@@ -112,16 +112,29 @@ apply_filters( 'jatcs_client_ip', string $ip, string $remote );
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `$ip` | string | Detected visitor IP (from a forwarding header when `REMOTE_ADDR` is private) |
+| `$ip` | string | Detected visitor IP: JAT Site Shield's answer when that plugin is active and sees a public address; otherwise the right-most public `X-Forwarded-For` hop when `REMOTE_ADDR` is a trusted proxy, and `CF-Connecting-IP` only when the connection comes from a Cloudflare edge |
 | `$remote` | string | The raw `REMOTE_ADDR` |
 
-Used for the per-IP rate limits on the REST API. Override it when your proxy uses a different header.
+Used for the per-IP rate limits on the REST API. Override it when your proxy uses a different header, and only read a header your own proxy always overwrites: a header the visitor can send lets them pick their own address and get past the limits.
 
 ```php
 add_filter( 'jatcs_client_ip', function ( $ip, $remote ) {
-	return ! empty( $_SERVER['HTTP_TRUE_CLIENT_IP'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_TRUE_CLIENT_IP'] ) ) : $ip;
+	// Only when the request really came through your CDN, which replaces this header.
+	if ( '203.0.113.10' === $remote && ! empty( $_SERVER['HTTP_TRUE_CLIENT_IP'] ) ) {
+		$candidate = sanitize_text_field( wp_unslash( $_SERVER['HTTP_TRUE_CLIENT_IP'] ) );
+		return filter_var( $candidate, FILTER_VALIDATE_IP ) ? $candidate : $ip;
+	}
+	return $ip;
 }, 10, 2 );
 ```
+
+## jatcs_trusted_proxies
+
+```php
+apply_filters( 'jatcs_trusted_proxies', string[] $ranges );
+```
+
+Extra proxy IPs or CIDR ranges (beyond loopback and private networks) whose `X-Forwarded-For` hop is believed. `JATCS_TRUSTED_PROXIES` in `wp-config.php` is already in the list. Since 2.2.0. `jatcs_cloudflare_ranges` filters Cloudflare's edge ranges the same way.
 
 ## jatcs_enqueue_styles
 

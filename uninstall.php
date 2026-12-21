@@ -77,6 +77,8 @@ if ( empty( $jatcs_settings['delete_data'] ) ) {
 
 delete_option( 'jatcs_settings' );
 delete_option( 'jatcs_types' );
+// The encryption key goes last, with the data it protects (kept bookings still need it for their manage links).
+delete_option( 'jatcs_secret_key' );
 delete_option( 'jatcs_migrated' );
 delete_option( 'jatcs_legacy_backup' );
 

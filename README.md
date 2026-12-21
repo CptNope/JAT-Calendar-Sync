@@ -624,6 +624,7 @@ Google Calendar also emails invited guests its own invites and updates.
 | `jatcs_booking_rescheduled` | action | `$booking`, `$old_start` |
 | `jatcs_booking_cancelled` | action | `$booking`, `$by` (`visitor`, `admin`, `calendar`) |
 | `jatcs_client_ip` | filter | `$ip`, `$remote_addr` |
+| `jatcs_trusted_proxies` | filter | `$ranges` (extra proxy IPs/CIDRs to trust) |
 | `jatcs_enqueue_styles` | filter | `$load` (return `false` to style everything yourself) |
 | `jatcs_style_vars` | filter | `$vars`, `$overrides` |
 | `jatcs_theme_tokens` | filter | `$tokens` |
@@ -657,7 +658,7 @@ No build step: edit and reload. CI (GitHub Actions) checks PHP syntax on 7.4 to 
 
 | Concern | How it's handled |
 | --- | --- |
-| Google, Stripe and Microsoft secrets | AES-256-GCM encrypted at rest (key from WordPress salts or `JATCS_ENCRYPTION_KEY`), or kept in `wp-config.php` |
+| Google, Stripe and Microsoft secrets | AES-256-GCM encrypted at rest (key from `JATCS_ENCRYPTION_KEY`, or the plugin's own key kept in the database, which doesn't change when the salts do), or kept in `wp-config.php` |
 | Google scopes | `calendar.events`, `calendar.freebusy`, `calendar.calendarlist.readonly` only |
 | Microsoft scopes | `Calendars.Read`, `User.Read`, `offline_access` to block times; `Calendars.ReadWrite` instead when you choose **Connect and allow adding bookings** |
 | Event details from conflict calendars | Never read: free/busy (Google) and start, end, show-as (Outlook) only |
@@ -676,7 +677,7 @@ No build step: edit and reload. CI (GitHub Actions) checks PHP syntax on 7.4 to 
 
 | Topic | Notes |
 | --- | --- |
-| Proxies and caches (Cloudways/Varnish, nginx, Cloudflare) | Real visitor IP read from `CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For` only when PHP is reached from a private or loopback address. Page caching is fine: times load through the REST API with `Cache-Control: no-store` |
+| Proxies and caches (Cloudways/Varnish, nginx, Cloudflare) | Real visitor IP taken from the right-most public `X-Forwarded-For` hop, past proxies on the same server or private network (or listed in `JATCS_TRUSTED_PROXIES`), and from `CF-Connecting-IP` only when that hop is a Cloudflare edge, so a visitor can't name their own address. Uses JAT Site Shield's detection when that plugin is active. Page caching is fine: times load through the REST API with `Cache-Control: no-store` |
 | WP-Cron disabled | Add a server cron job that requests `wp-cron.php` every few minutes; Site Health warns if the hourly task stops |
 | Google access breaks | Booking stops safely, one owner email, wp-admin notice until reconnected |
 | Outlook access breaks | Same: times aren't offered without it; Site Health turns critical |

@@ -38,6 +38,19 @@ $jatcs_has_secret = $secret_locked || '' !== JATCS_Settings::client_secret();
 		<div class="notice notice-warning"><p><?php esc_html_e( 'The OpenSSL PHP extension is missing, so your calendar credentials are stored without encryption. Ask your host to enable OpenSSL.', 'jat-calendar-sync' ); ?></p></div>
 	<?php endif; ?>
 
+	<?php $jatcs_unreadable = JATCS_Crypto::unreadable(); ?>
+	<?php if ( $jatcs_unreadable ) : ?>
+		<div class="notice notice-error"><p>
+			<?php
+			printf(
+				/* translators: %s: comma-separated list such as "Google Calendar connection, Stripe secret key" */
+				esc_html__( 'These saved credentials can no longer be decrypted, so they are not being used: %s. This happens when the security keys (salts) in wp-config.php change on a site that ran version 2.1.0 or earlier, or when JATCS_ENCRYPTION_KEY is added or changed. Reconnect or re-enter them below; bookings may not sync until you do.', 'jat-calendar-sync' ),
+				esc_html( implode( ', ', $jatcs_unreadable ) )
+			);
+			?>
+		</p></div>
+	<?php endif; ?>
+
 	<div class="jatcs-card">
 		<h2><?php esc_html_e( 'Google Calendar', 'jat-calendar-sync' ); ?></h2>
 

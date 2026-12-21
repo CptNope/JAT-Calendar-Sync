@@ -96,8 +96,10 @@ See [Styling and Theming](Styling-and-Theming).
 | `JATCS_GOOGLE_CLIENT_ID`, `JATCS_GOOGLE_CLIENT_SECRET` | Google credentials |
 | `JATCS_MS_CLIENT_ID`, `JATCS_MS_CLIENT_SECRET` | Outlook credentials |
 | `JATCS_STRIPE_SECRET_KEY`, `JATCS_STRIPE_WEBHOOK_SECRET` | Stripe keys |
-| `JATCS_ENCRYPTION_KEY` | The key used to encrypt stored secrets (defaults to the site's auth salt) |
+| `JATCS_ENCRYPTION_KEY` | The key used to encrypt stored secrets (otherwise the plugin keeps its own key in the database) |
 
-The old `AAB_*` names from Anderson Appointment Booking are still read. Changing `JATCS_ENCRYPTION_KEY` or the site's salts makes stored secrets unreadable, so you'd need to reconnect.
+The old `AAB_*` names from Anderson Appointment Booking are still read. Adding or changing `JATCS_ENCRYPTION_KEY` makes stored secrets unreadable, so you'd need to reconnect; the settings screen lists what's affected. Changing the site's salts no longer matters (since 2.2.0).
+
+`JATCS_TRUSTED_PROXIES` (since 2.2.0): extra proxy addresses or CIDR ranges, comma- or space-separated, whose `X-Forwarded-For` the booking rate limits believe, such as a load balancer with a public address. Proxies on the same server or private network are trusted already.
 
 Related: [Getting Started](Getting-Started) · [Availability Rules](Availability-Rules) · [Data and Storage](Data-and-Storage)
